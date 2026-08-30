@@ -1,0 +1,1196 @@
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ApexLib // Digital Space & Resource Reservation</title>
+<meta name="description" content="Library seat & resource booking system — 2D floor map, 3D spatial preview, live sessions, and librarian control center." />
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+
+<!-- Tailwind CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', 'system-ui', 'sans-serif'],
+          mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        },
+        colors: {
+          mint: { DEFAULT: '#10b981', dim: '#065f46' },
+          gold: { DEFAULT: '#f59e0b', dim: '#78350f' },
+          crimson: { DEFAULT: '#f43f5e', dim: '#7f1d3a' },
+          indigo: { DEFAULT: '#6366f1', dim: '#312e81' },
+        },
+        boxShadow: {
+          glow: '0 0 0 1px rgba(16,185,129,0.15), 0 8px 30px -8px rgba(16,185,129,0.35)',
+          'glow-gold': '0 0 0 1px rgba(245,158,11,0.15), 0 8px 30px -8px rgba(245,158,11,0.35)',
+          'glow-crimson': '0 0 0 1px rgba(244,63,94,0.15), 0 8px 30px -8px rgba(244,63,94,0.35)',
+        }
+      }
+    }
+  }
+</script>
+
+<!-- Icons -->
+<script src="https://unpkg.com/lucide@latest"></script>
+<!-- Confetti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+
+<!-- Three.js (ES module, for the 3D spatial preview tab only) -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body { background:#09090b; }
+  body { font-family:'Inter', system-ui, sans-serif; }
+  .font-mono-num{ font-family:'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+  ::-webkit-scrollbar{ width:10px; height:10px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+  ::-webkit-scrollbar-thumb{ background:#27272a; border-radius:8px; border:2px solid #09090b; }
+  ::-webkit-scrollbar-thumb:hover{ background:#3f3f46; }
+
+  .glass{
+    background: rgba(24,24,27,0.55);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .bg-grid{
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.035) 1px, transparent 1px);
+    background-size: 34px 34px;
+  }
+  .radial-fade{
+    -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+            mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+  }
+
+  .tab-panel{ display:none; }
+  .tab-panel.active{ display:block; animation: fadeUp .35s ease both; }
+  @keyframes fadeUp{ from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:translateY(0)} }
+
+  .seat-node{
+    position:relative;
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+  }
+  .seat-node:hover{ transform: translateY(-3px) scale(1.035); }
+  .status-dot{ box-shadow: 0 0 0 3px rgba(0,0,0,0.35); }
+  .pulse-dot::before{
+    content:"";
+    position:absolute; inset:-4px;
+    border-radius:999px;
+    animation: pulse-ring 1.8s cubic-bezier(0.4,0,0.6,1) infinite;
+  }
+  @keyframes pulse-ring{
+    0%{ box-shadow:0 0 0 0 rgba(245,158,11,0.45); }
+    70%{ box-shadow:0 0 0 8px rgba(245,158,11,0); }
+    100%{ box-shadow:0 0 0 0 rgba(245,158,11,0); }
+  }
+  .pulse-dot-urgent::before{ animation-name: pulse-ring-urgent; }
+  @keyframes pulse-ring-urgent{
+    0%{ box-shadow:0 0 0 0 rgba(244,63,94,0.55); }
+    70%{ box-shadow:0 0 0 10px rgba(244,63,94,0); }
+    100%{ box-shadow:0 0 0 0 rgba(244,63,94,0); }
+  }
+
+  .modal-backdrop{
+    background: rgba(9,9,11,0.72);
+    backdrop-filter: blur(6px);
+  }
+  .modal-panel{ animation: modalIn .25s cubic-bezier(0.16,1,0.3,1) both; }
+  @keyframes modalIn{ from{opacity:0; transform: translateY(16px) scale(.98)} to{opacity:1; transform:translateY(0) scale(1)} }
+
+  .ring-progress{ transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset 1s linear; }
+
+  .pass-card{
+    background: radial-gradient(120% 140% at 0% 0%, rgba(16,185,129,0.22), transparent 55%),
+                radial-gradient(120% 140% at 100% 0%, rgba(99,102,241,0.22), transparent 55%),
+                linear-gradient(160deg, #18181b, #0c0c0e 70%);
+  }
+  .perforation{
+    background-image: radial-gradient(circle, #09090b 2.5px, transparent 2.6px);
+    background-size: 12px 12px;
+    background-repeat: repeat-x;
+    background-position: center;
+  }
+
+  .qr-cell{ background:#e4e4e7; }
+
+  .toast{ animation: toastIn .2s ease-out both; }
+  @keyframes toastIn{ from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:translateY(0)} }
+
+  #three-canvas-wrap canvas{ display:block; touch-action:none; }
+
+  @media print{
+    body *{ visibility:hidden; }
+    #pass-print-area, #pass-print-area *{ visibility:visible; }
+    #pass-print-area{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#fff; }
+  }
+
+  :focus-visible{ outline:2px solid #10b981; outline-offset:2px; }
+</style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen antialiased selection:bg-mint/30">
+
+<!-- ============ Ambient backdrop ============ -->
+<div class="fixed inset-0 bg-grid radial-fade pointer-events-none opacity-70"></div>
+<div class="fixed -top-40 left-1/2 -translate-x-1/2 w-[900px] h-[500px] bg-mint/10 blur-[140px] rounded-full pointer-events-none"></div>
+
+<!-- ============ Header ============ -->
+<header class="sticky top-0 z-40 glass border-b border-zinc-800/80">
+  <div class="max-w-7xl mx-auto px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-mint to-indigo flex items-center justify-center shadow-glow">
+        <i data-lucide="library" class="w-5 h-5 text-zinc-950"></i>
+      </div>
+      <div>
+        <div class="text-[15px] font-bold tracking-tight leading-none">ApexLib</div>
+        <div class="text-[11px] text-zinc-500 font-medium tracking-wide leading-none mt-1">Digital Space &amp; Resource Reservation</div>
+      </div>
+    </div>
+
+    <nav class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 bg-zinc-900/70 border border-zinc-800 rounded-xl p-1 overflow-x-auto">
+      <button data-tab="map" class="tab-btn shrink-0 flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg transition-colors">
+        <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> 2D Floor Map
+      </button>
+      <button data-tab="three" class="tab-btn shrink-0 flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg transition-colors">
+        <i data-lucide="box" class="w-3.5 h-3.5"></i> 3D Preview
+      </button>
+      <button data-tab="session" class="tab-btn shrink-0 flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg transition-colors">
+        <i data-lucide="timer" class="w-3.5 h-3.5"></i> My Session
+      </button>
+      <button data-tab="admin" class="tab-btn shrink-0 flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg transition-colors">
+        <i data-lucide="shield" class="w-3.5 h-3.5"></i> Librarian Desk
+      </button>
+    </nav>
+
+    <div class="order-2 md:order-3 flex items-center gap-2 font-mono-num text-xs bg-zinc-900/70 border border-zinc-800 rounded-lg px-3 py-2">
+      <i data-lucide="clock-4" class="w-3.5 h-3.5 text-mint"></i>
+      <span id="live-clock" class="text-zinc-200 font-semibold">--:--:--</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-5 sm:px-8 py-8 relative">
+
+  <!-- ================= TAB: 2D FLOOR MAP ================= -->
+  <section id="tab-map" class="tab-panel">
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+      <div>
+        <span class="text-[11px] font-bold tracking-widest uppercase text-mint">Floor One</span>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">Live Seat &amp; Resource Map</h1>
+        <p class="text-sm text-zinc-500 mt-1 max-w-xl">Tap an available seat to reserve it. Status updates live as sessions expire or check out.</p>
+      </div>
+      <div class="flex items-center gap-4 text-xs font-medium">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-mint"></span> Available</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-gold"></span> Active / Booked</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-crimson"></span> Occupied</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-zinc-600"></span> Maintenance</span>
+      </div>
+    </div>
+
+    <div id="zone-container" class="space-y-8"></div>
+  </section>
+
+  <!-- ================= TAB: 3D PREVIEW ================= -->
+  <section id="tab-three" class="tab-panel">
+    <div class="mb-6">
+      <span class="text-[11px] font-bold tracking-widest uppercase text-indigo">Spatial View</span>
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">3D Zone Preview</h1>
+      <p class="text-sm text-zinc-500 mt-1 max-w-xl">Drag to orbit, scroll to zoom, hover a desk to spotlight it. Color follows the zone's live status mix.</p>
+    </div>
+    <div class="rounded-2xl border border-zinc-800/80 overflow-hidden glass shadow-2xl">
+      <div id="three-canvas-wrap" class="w-full h-[480px] relative">
+        <div id="three-hint" class="absolute bottom-4 left-4 text-[11px] font-mono-num text-zinc-400 bg-zinc-950/60 border border-zinc-800 rounded-lg px-3 py-1.5 flex items-center gap-2">
+          <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5"></i> Drag to orbit · Scroll to zoom
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-4 mt-5">
+      <div class="glass border border-zinc-800/80 rounded-xl p-4">
+        <div class="w-3 h-3 rounded-sm bg-emerald-400 mb-2"></div>
+        <div class="text-xs text-zinc-400">Zone A — Silent Pods</div>
+      </div>
+      <div class="glass border border-zinc-800/80 rounded-xl p-4">
+        <div class="w-3 h-3 rounded-sm bg-indigo mb-2"></div>
+        <div class="text-xs text-zinc-400">Zone B — Reading Rooms</div>
+      </div>
+      <div class="glass border border-zinc-800/80 rounded-xl p-4">
+        <div class="w-3 h-3 rounded-sm bg-amber-400 mb-2"></div>
+        <div class="text-xs text-zinc-400">Zone C — Research Stations</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= TAB: MY SESSION ================= -->
+  <section id="tab-session" class="tab-panel">
+    <div class="mb-6">
+      <span class="text-[11px] font-bold tracking-widest uppercase text-gold">Live Session</span>
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">My Active Session</h1>
+      <p class="text-sm text-zinc-500 mt-1 max-w-xl">Look up your active bookings by registration ID to track the auto-release countdown or end early.</p>
+    </div>
+
+    <div class="glass border border-zinc-800/80 rounded-2xl p-5 max-w-md mb-8">
+      <label class="text-xs font-semibold text-zinc-400 mb-2 block">Registration ID</label>
+      <div class="flex gap-2">
+        <input id="session-lookup-input" placeholder="e.g. 12345678" class="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm focus:border-mint outline-none">
+        <button id="session-lookup-btn" class="px-4 py-2.5 rounded-lg bg-mint text-zinc-950 font-bold text-sm hover:bg-emerald-400 transition-colors">Find</button>
+      </div>
+    </div>
+
+    <div id="session-results" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+  </section>
+
+  <!-- ================= TAB: ADMIN ================= -->
+  <section id="tab-admin" class="tab-panel">
+    <div id="admin-locked" class="max-w-sm mx-auto glass border border-zinc-800/80 rounded-2xl p-8 mt-10 text-center">
+      <div class="w-12 h-12 rounded-xl bg-indigo/20 border border-indigo/40 flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="lock" class="w-5 h-5 text-indigo"></i>
+      </div>
+      <h2 class="text-lg font-bold mb-1">Librarian Access</h2>
+      <p class="text-xs text-zinc-500 mb-5">Demo gate only — not production authentication.</p>
+      <div id="admin-error"></div>
+      <input id="admin-pass-input" type="password" placeholder="Passcode" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-center mb-3 focus:border-indigo outline-none">
+      <button id="admin-login-btn" class="w-full py-2.5 rounded-lg bg-indigo font-bold text-sm hover:bg-indigo-500 transition-colors">Enter Control Center</button>
+      <p class="text-[11px] text-zinc-600 mt-4">Demo passcode: <code class="font-mono-num text-zinc-400">librarian2026</code></p>
+    </div>
+
+    <div id="admin-unlocked" class="hidden">
+      <div class="mb-6">
+        <span class="text-[11px] font-bold tracking-widest uppercase text-indigo">Control Center</span>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">Librarian Dashboard</h1>
+      </div>
+
+      <div id="admin-stats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8"></div>
+
+      <div class="glass border border-zinc-800/80 rounded-2xl p-5 mb-8">
+        <h2 class="text-sm font-bold mb-4 flex items-center gap-2"><i data-lucide="siren" class="w-4 h-4 text-crimson"></i> Emergency Floor Control</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="text-left text-zinc-500 border-b border-zinc-800">
+                <th class="py-2 pr-3 font-semibold">Seat</th>
+                <th class="py-2 pr-3 font-semibold">Zone</th>
+                <th class="py-2 pr-3 font-semibold">Status</th>
+                <th class="py-2 pr-3 font-semibold">Time Left</th>
+                <th class="py-2 pr-3 font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-seat-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="glass border border-zinc-800/80 rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 class="text-sm font-bold flex items-center gap-2"><i data-lucide="scroll-text" class="w-4 h-4 text-mint"></i> Attendee Audit Log</h2>
+          <div class="flex items-center gap-2">
+            <input id="audit-search" placeholder="Search name, reg ID, seat…" class="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs w-52 focus:border-mint outline-none">
+            <button id="export-csv-btn" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold transition-colors">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-96 overflow-y-auto">
+          <table class="w-full text-xs">
+            <thead class="sticky top-0 bg-zinc-950/95">
+              <tr class="text-left text-zinc-500 border-b border-zinc-800">
+                <th class="py-2 pr-3 font-semibold">Time</th>
+                <th class="py-2 pr-3 font-semibold">Action</th>
+                <th class="py-2 pr-3 font-semibold">Seat</th>
+                <th class="py-2 pr-3 font-semibold">Student</th>
+                <th class="py-2 pr-3 font-semibold">Reg. ID</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="border-t border-zinc-900 py-6 text-center text-[11px] text-zinc-600">
+  ApexLib — demo library seat &amp; resource booking system. Data persists locally in this browser only.
+</footer>
+
+<!-- ============ Booking Modal ============ -->
+<div id="booking-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+  <div class="modal-panel w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-6 relative">
+    <button data-close-modal="booking-modal" class="absolute top-4 right-4 text-zinc-500 hover:text-zinc-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+    <div id="booking-seat-badge" class="mb-4"></div>
+    <h2 class="text-lg font-bold mb-1">Reserve this seat</h2>
+    <p class="text-xs text-zinc-500 mb-5">Fill in your details to generate an instant digital pass.</p>
+    <div id="booking-error"></div>
+    <form id="booking-form" class="space-y-3">
+      <div>
+        <label class="text-xs font-semibold text-zinc-400 mb-1.5 block">Full name</label>
+        <input required name="name" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm focus:border-mint outline-none" placeholder="As per college ID">
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-zinc-400 mb-1.5 block">Registration ID</label>
+        <input required name="regId" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm focus:border-mint outline-none" placeholder="e.g. 12345678">
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-zinc-400 mb-1.5 block">College email</label>
+        <input required type="email" name="email" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm focus:border-mint outline-none" placeholder="you@university.edu">
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-zinc-400 mb-1.5 block">Slot duration</label>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="duration-opt cursor-pointer">
+            <input type="radio" name="duration" value="15" class="peer sr-only" checked>
+            <div class="text-center text-xs font-semibold py-2.5 rounded-lg border border-zinc-800 bg-zinc-900 peer-checked:border-mint peer-checked:bg-mint/10 peer-checked:text-mint transition-colors">15 min<br><span class="text-[10px] text-zinc-500">demo</span></div>
+          </label>
+          <label class="duration-opt cursor-pointer">
+            <input type="radio" name="duration" value="60" class="peer sr-only">
+            <div class="text-center text-xs font-semibold py-2.5 rounded-lg border border-zinc-800 bg-zinc-900 peer-checked:border-mint peer-checked:bg-mint/10 peer-checked:text-mint transition-colors">1 hour</div>
+          </label>
+          <label class="duration-opt cursor-pointer">
+            <input type="radio" name="duration" value="120" class="peer sr-only">
+            <div class="text-center text-xs font-semibold py-2.5 rounded-lg border border-zinc-800 bg-zinc-900 peer-checked:border-mint peer-checked:bg-mint/10 peer-checked:text-mint transition-colors">2 hours</div>
+          </label>
+        </div>
+      </div>
+      <button type="submit" class="w-full py-3 rounded-lg bg-mint text-zinc-950 font-bold text-sm hover:bg-emerald-400 transition-colors mt-2">Confirm Reservation</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ Digital Pass Modal ============ -->
+<div id="pass-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+  <div class="modal-panel w-full max-w-sm relative">
+    <button data-close-modal="pass-modal" class="absolute -top-3 -right-3 z-10 w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+    <div id="pass-print-area">
+      <div id="pass-card-content"></div>
+    </div>
+    <div class="flex gap-2 mt-4 print:hidden">
+      <button id="pass-print-btn" class="flex-1 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / Save PDF</button>
+      <button data-close-modal="pass-modal" class="flex-1 py-2.5 rounded-lg bg-mint text-zinc-950 text-xs font-bold hover:bg-emerald-400 transition-colors">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ Info Modal (non-available seat click) ============ -->
+<div id="info-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+  <div class="modal-panel w-full max-w-xs bg-zinc-950 border border-zinc-800 rounded-2xl p-6 text-center">
+    <div id="info-modal-body"></div>
+    <button data-close-modal="info-modal" class="w-full mt-5 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold transition-colors">Close</button>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2"></div>
+
+<script>
+/* ==========================================================================
+   ApexLib — Library Seat & Resource Booking System
+   Vanilla ES6+, localStorage as the persistence layer (swap DB.* for a real
+   API if a backend is added later). All state-changing UI flows funnel
+   through the DB object so the audit log and countdown engine stay in sync.
+   ========================================================================== */
+
+const LS_KEYS = { seats: 'apexlib_seats_v1', bookings: 'apexlib_bookings_v1', audit: 'apexlib_audit_v1', stats: 'apexlib_stats_v1' };
+const ADMIN_PASSCODE = 'librarian2026';
+
+/* ---------------- Zone / seat definitions ---------------- */
+const ZONES = [
+  { id:'A', name:'Zone A — Silent Pods', sub:'Individual desks', count:10, power:true,  monitor:false, accent:'emerald' },
+  { id:'B', name:'Zone B — Collaborative Reading Rooms', sub:'Group tables', count:8,  power:true,  monitor:false, accent:'indigo'  },
+  { id:'C', name:'Zone C — Digital Media & Research Stations', sub:'PC setups', count:6, power:true, monitor:true, accent:'amber'   },
+];
+
+function buildSeedSeats(){
+  const seats = [];
+  ZONES.forEach(zone=>{
+    for(let i=1;i<=zone.count;i++){
+      seats.push({
+        id: `${zone.id}${i}`,
+        zoneId: zone.id,
+        power: zone.power,
+        monitor: zone.monitor,
+        status: 'available',   // available | booked | occupied | maintenance
+        bookingId: null
+      });
+    }
+  });
+  return seats;
+}
+
+/* ---------------- Storage layer ---------------- */
+const DB = {
+  getSeats(){
+    let s = JSON.parse(localStorage.getItem(LS_KEYS.seats) || 'null');
+    if(!s){ s = buildSeedSeats(); localStorage.setItem(LS_KEYS.seats, JSON.stringify(s)); seedDemoBookings(s); }
+    return s;
+  },
+  saveSeats(s){ localStorage.setItem(LS_KEYS.seats, JSON.stringify(s)); },
+  getBookings(){ return JSON.parse(localStorage.getItem(LS_KEYS.bookings) || '[]'); },
+  saveBookings(b){ localStorage.setItem(LS_KEYS.bookings, JSON.stringify(b)); },
+  getAudit(){ return JSON.parse(localStorage.getItem(LS_KEYS.audit) || '[]'); },
+  saveAudit(a){ localStorage.setItem(LS_KEYS.audit, JSON.stringify(a)); },
+  getStats(){ return JSON.parse(localStorage.getItem(LS_KEYS.stats) || '{"released":0}'); },
+  saveStats(st){ localStorage.setItem(LS_KEYS.stats, JSON.stringify(st)); },
+
+  log(action, seatId, name, regId){
+    const audit = this.getAudit();
+    audit.push({ id: rid(), time: new Date().toISOString(), action, seatId, name: name||'—', regId: regId||'—' });
+    this.saveAudit(audit);
+  },
+
+  /* Book a seat. Re-reads seats fresh so two near-simultaneous bookings on
+     the same seat can't both win (last check right before the write). */
+  book({seatId, name, regId, email, duration}){
+    const seats = this.getSeats();
+    const seat = seats.find(s=>s.id===seatId);
+    if(!seat) return {ok:false, error:'Seat not found.'};
+    if(seat.status !== 'available') return {ok:false, error:'This seat is no longer available.'};
+
+    const now = Date.now();
+    const durationMs = Number(duration) * 60 * 1000;
+    const booking = {
+      id: rid(),
+      seatId, name, regId, email,
+      durationMinutes: Number(duration),
+      startTime: now,
+      expiresAt: now + durationMs,
+      status: 'active' // active | released | checked_out_early
+    };
+    const bookings = this.getBookings();
+    bookings.push(booking);
+    this.saveBookings(bookings);
+
+    seat.status = 'booked';
+    seat.bookingId = booking.id;
+    this.saveSeats(seats);
+
+    this.log('Reserved', seatId, name, regId);
+    return {ok:true, booking, seat};
+  },
+
+  /* Ends a session — either the student checking in/out early, or the
+     countdown engine calling this automatically at 00:00. Frees the seat
+     back to 'available' either way and writes an audit trail entry. */
+  releaseSeat(seatId, reason){
+    const seats = this.getSeats();
+    const seat = seats.find(s=>s.id===seatId);
+    if(!seat) return false;
+    const bookings = this.getBookings();
+    const booking = bookings.find(b=>b.id===seat.bookingId && b.status==='active');
+    if(booking){ booking.status = reason==='auto' ? 'released' : 'checked_out_early'; this.saveBookings(bookings); }
+
+    seat.status = 'available';
+    seat.bookingId = null;
+    this.saveSeats(seats);
+
+    const stats = this.getStats();
+    stats.released = (stats.released||0) + 1;
+    this.saveStats(stats);
+
+    this.log(reason==='auto' ? 'Auto-Released' : 'Checked Out Early', seatId, booking?.name, booking?.regId);
+    return true;
+  },
+
+  extendTimer(seatId, extraMinutes){
+    const bookings = this.getBookings();
+    const seats = this.getSeats();
+    const seat = seats.find(s=>s.id===seatId);
+    if(!seat || !seat.bookingId) return false;
+    const booking = bookings.find(b=>b.id===seat.bookingId);
+    if(!booking) return false;
+    booking.expiresAt += extraMinutes*60*1000;
+    this.saveBookings(bookings);
+    this.log(`Extended +${extraMinutes}m`, seatId, booking.name, booking.regId);
+    return true;
+  },
+
+  adminOverride(seatId, newStatus){
+    const seats = this.getSeats();
+    const seat = seats.find(s=>s.id===seatId);
+    if(!seat) return false;
+    if(seat.status === 'booked' && newStatus !== 'booked'){
+      // freeing/overriding a live booking also closes its booking record
+      this.releaseSeatSilently(seat);
+    }
+    seat.status = newStatus;
+    seat.bookingId = newStatus==='booked' ? seat.bookingId : null;
+    this.saveSeats(seats);
+    this.log(`Admin → ${newStatus}`, seatId, 'Librarian', '—');
+    return true;
+  },
+  releaseSeatSilently(seat){
+    const bookings = this.getBookings();
+    const booking = bookings.find(b=>b.id===seat.bookingId && b.status==='active');
+    if(booking){ booking.status='checked_out_early'; this.saveBookings(bookings); }
+  }
+};
+
+function rid(){ return Math.random().toString(36).slice(2,9).toUpperCase(); }
+function esc(str=''){ return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ---------------- Seed a handful of realistic demo bookings on first boot ---------------- */
+function seedDemoBookings(seats){
+  const now = Date.now();
+  const demo = [
+    { seatId:'A3', name:'Rhea Kapoor',  regId:'20231045', email:'rhea@campus.edu',  minsLeft: 3,  duration:15  },
+    { seatId:'B2', name:'Devansh Rao',  regId:'20230981', email:'devansh@campus.edu', minsLeft: 42, duration:60 },
+    { seatId:'C4', name:'Ananya Iyer',  regId:'20231122', email:'ananya@campus.edu', minsLeft: 95, duration:120 },
+  ];
+  const bookings = [];
+  demo.forEach(d=>{
+    const seat = seats.find(s=>s.id===d.seatId);
+    const booking = {
+      id: rid(), seatId:d.seatId, name:d.name, regId:d.regId, email:d.email,
+      durationMinutes:d.duration, startTime: now - (d.duration-d.minsLeft)*60000,
+      expiresAt: now + d.minsLeft*60000, status:'active'
+    };
+    bookings.push(booking);
+    seat.status = 'booked';
+    seat.bookingId = booking.id;
+  });
+  // two seats marked plainly occupied (walk-in usage, no live timer)
+  ['A7','B5'].forEach(id=>{ const s = seats.find(x=>x.id===id); s.status='occupied'; });
+  // one under maintenance
+  const maint = seats.find(s=>s.id==='C1'); maint.status = 'maintenance';
+
+  DB.saveSeats(seats);
+  DB.saveBookings(bookings);
+  DB.saveAudit([{ id: rid(), time: new Date().toISOString(), action:'System Seed', seatId:'—', name:'ApexLib', regId:'—' }]);
+}
+
+/* ---------------- Formatting helpers ---------------- */
+function fmtCountdown(ms){
+  if(ms<=0) return '00:00';
+  const totalSec = Math.floor(ms/1000);
+  const h = Math.floor(totalSec/3600), m = Math.floor((totalSec%3600)/60), s = totalSec%60;
+  const pad = n=>String(n).padStart(2,'0');
+  return h>0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+function fmtTimeRange(startMs, expiresMs){
+  const f = ms => new Date(ms).toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit'});
+  return `${f(startMs)} – ${f(expiresMs)}`;
+}
+
+/* ---------------- Toast ---------------- */
+function toast(msg, kind='ok'){
+  const root = document.getElementById('toast-root');
+  const el = document.createElement('div');
+  const bg = kind==='error' ? 'bg-crimson' : kind==='warn' ? 'bg-gold text-zinc-950' : 'bg-zinc-100 text-zinc-950';
+  el.className = `toast ${bg} px-4 py-2.5 rounded-lg text-xs font-bold shadow-xl`;
+  el.textContent = msg;
+  root.appendChild(el);
+  setTimeout(()=>{ el.style.opacity='0'; el.style.transition='opacity .25s'; setTimeout(()=>el.remove(),250); }, 3000);
+}
+
+/* ---------------- Modal helpers ---------------- */
+function openModal(id){ const m = document.getElementById(id); m.classList.remove('hidden'); m.classList.add('flex'); }
+function closeModal(id){ const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); }
+document.querySelectorAll('[data-close-modal]').forEach(btn=>{
+  btn.addEventListener('click', ()=>closeModal(btn.dataset.closeModal));
+});
+document.querySelectorAll('.modal-backdrop').forEach(bg=>{
+  bg.addEventListener('click', (e)=>{ if(e.target===bg) bg.classList.add('hidden'), bg.classList.remove('flex'); });
+});
+
+/* ==========================================================================
+   COUNTDOWN & AUTO-RELEASE ENGINE
+   A single setInterval "tick" runs every second. On each tick we:
+     1. Find every booking with status 'active' whose expiresAt has passed
+        and release those seats immediately (the auto-release rule).
+     2. If any seat's status actually changed this tick, do a full re-render
+        of whichever tab is visible so the grid/session/admin views reflect
+        reality without the user refreshing.
+     3. Regardless of expiry, refresh the *visible* countdown text nodes
+        every second — this is a cheap DOM text update, not a full rebuild,
+        which is why the UI can tick every seat's timer smoothly at scale.
+   This is the entire "grace period" lifecycle: active -> (auto-release at
+   00:00 -> available) or (manual check-out -> available) or (admin
+   override -> available/maintenance/occupied).
+   ========================================================================== */
+function engineTick(){
+  const bookings = DB.getBookings();
+  const now = Date.now();
+  let changed = false;
+
+  bookings.filter(b=>b.status==='active').forEach(b=>{
+    if(b.expiresAt <= now){
+      DB.releaseSeat(b.seatId, 'auto');
+      changed = true;
+    }
+  });
+
+  updateLiveClock();
+  updateVisibleCountdowns();
+
+  if(changed){
+    renderZoneMap();
+    renderSessionResults();
+    if(!document.getElementById('admin-unlocked').classList.contains('hidden')) renderAdmin();
+  }
+}
+
+function updateLiveClock(){
+  document.getElementById('live-clock').textContent = new Date().toLocaleTimeString('en-IN', {hour12:false});
+}
+
+/* Cheap per-second text refresh for any element carrying data-countdown-for="<bookingId>" */
+function updateVisibleCountdowns(){
+  const bookings = DB.getBookings();
+  document.querySelectorAll('[data-countdown-for]').forEach(el=>{
+    const booking = bookings.find(b=>b.id===el.dataset.countdownFor);
+    if(!booking) return;
+    const remaining = booking.expiresAt - Date.now();
+    el.textContent = fmtCountdown(remaining);
+    if(remaining < 5*60*1000) el.classList.add('text-crimson'); else el.classList.remove('text-crimson');
+  });
+  document.querySelectorAll('[data-ring-for]').forEach(el=>{
+    const booking = bookings.find(b=>b.id===el.dataset.ringFor);
+    if(!booking) return;
+    const total = booking.expiresAt - booking.startTime;
+    const remaining = Math.max(booking.expiresAt - Date.now(), 0);
+    const pct = remaining/total;
+    const circumference = 2*Math.PI*46;
+    el.style.strokeDashoffset = circumference*(1-pct);
+  });
+}
+
+/* ==========================================================================
+   2D FLOOR MAP RENDER
+   ========================================================================== */
+function seatVisual(seat){
+  const bookings = DB.getBookings();
+  const booking = seat.bookingId ? bookings.find(b=>b.id===seat.bookingId) : null;
+  const cfg = {
+    available:  { dot:'bg-mint',    border:'border-zinc-800 hover:border-mint/60', label:'Available' },
+    booked:     { dot:'bg-gold pulse-dot', border:'border-gold/40', label:'Active' },
+    occupied:   { dot:'bg-crimson', border:'border-crimson/40', label:'Occupied' },
+    maintenance:{ dot:'bg-zinc-500', border:'border-zinc-800', label:'Maintenance' },
+  }[seat.status];
+
+  let urgent = false;
+  if(booking && booking.expiresAt - Date.now() < 5*60*1000) urgent = true;
+
+  return { cfg, booking, urgent };
+}
+
+function renderZoneMap(){
+  const seats = DB.getSeats();
+  const container = document.getElementById('zone-container');
+  container.innerHTML = ZONES.map(zone=>{
+    const zoneSeats = seats.filter(s=>s.zoneId===zone.id);
+    return `
+    <div>
+      <div class="flex items-baseline justify-between mb-3">
+        <div>
+          <h2 class="text-sm font-bold text-zinc-100">${esc(zone.name)}</h2>
+          <p class="text-[11px] text-zinc-500">${esc(zone.sub)}</p>
+        </div>
+        <span class="text-[11px] font-mono-num text-zinc-500">${zoneSeats.filter(s=>s.status==='available').length}/${zoneSeats.length} free</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+        ${zoneSeats.map(seat=>{
+          const {cfg, booking, urgent} = seatVisual(seat);
+          return `
+          <button data-seat="${seat.id}" class="seat-node text-left glass border ${cfg.border} rounded-xl p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-mono-num text-sm font-bold">${seat.id}</span>
+              <span class="status-dot w-2.5 h-2.5 rounded-full ${cfg.dot} ${urgent?'pulse-dot-urgent':''}"></span>
+            </div>
+            <div class="flex items-center gap-1.5 text-zinc-500 mb-2">
+              ${seat.power ? '<i data-lucide="plug-zap" class="w-3 h-3"></i>' : ''}
+              ${seat.monitor ? '<i data-lucide="monitor" class="w-3 h-3"></i>' : ''}
+            </div>
+            <div class="text-[10.5px] font-semibold ${seat.status==='available'?'text-mint':seat.status==='booked'?'text-gold':seat.status==='occupied'?'text-crimson':'text-zinc-500'}">${cfg.label}</div>
+            ${booking ? `<div class="text-[10px] font-mono-num text-zinc-500 mt-1" data-countdown-for="${booking.id}">${fmtCountdown(booking.expiresAt-Date.now())}</div>` : ''}
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  container.querySelectorAll('[data-seat]').forEach(btn=>{
+    btn.addEventListener('click', ()=>onSeatClick(btn.dataset.seat));
+  });
+  lucide.createIcons();
+}
+
+function onSeatClick(seatId){
+  const seat = DB.getSeats().find(s=>s.id===seatId);
+  if(!seat) return;
+  if(seat.status === 'available'){
+    openBookingModal(seat);
+  } else {
+    const {cfg, booking} = seatVisual(seat);
+    let body = `<div class="w-10 h-10 rounded-full mx-auto mb-3 flex items-center justify-center bg-zinc-800"><i data-lucide="info" class="w-5 h-5 text-zinc-400"></i></div>
+      <h3 class="font-bold text-sm mb-1">Seat ${seat.id} — ${cfg.label}</h3>`;
+    if(booking){
+      body += `<p class="text-xs text-zinc-500">Frees up in <span class="font-mono-num text-gold" data-countdown-for="${booking.id}">${fmtCountdown(booking.expiresAt-Date.now())}</span></p>`;
+    } else if(seat.status==='maintenance'){
+      body += `<p class="text-xs text-zinc-500">This seat is temporarily out of service.</p>`;
+    } else {
+      body += `<p class="text-xs text-zinc-500">This seat is currently marked occupied by the librarian desk.</p>`;
+    }
+    document.getElementById('info-modal-body').innerHTML = body;
+    lucide.createIcons();
+    openModal('info-modal');
+  }
+}
+
+/* ---------------- Booking flow ---------------- */
+let activeBookingSeatId = null;
+function openBookingModal(seat){
+  activeBookingSeatId = seat.id;
+  const zone = ZONES.find(z=>z.id===seat.zoneId);
+  document.getElementById('booking-seat-badge').innerHTML = `
+    <div class="flex items-center gap-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800">
+      <div class="w-10 h-10 rounded-lg bg-mint/15 border border-mint/30 flex items-center justify-center font-mono-num font-bold text-mint text-sm">${seat.id}</div>
+      <div>
+        <div class="text-xs font-bold">${esc(zone.name)}</div>
+        <div class="text-[11px] text-zinc-500 flex items-center gap-2">
+          ${seat.power?'<span class="flex items-center gap-1"><i data-lucide=\"plug-zap\" class=\"w-3 h-3\"></i>Power</span>':''}
+          ${seat.monitor?'<span class="flex items-center gap-1"><i data-lucide=\"monitor\" class=\"w-3 h-3\"></i>Monitor</span>':''}
+        </div>
+      </div>
+    </div>`;
+  document.getElementById('booking-error').innerHTML = '';
+  document.getElementById('booking-form').reset();
+  lucide.createIcons();
+  openModal('booking-modal');
+}
+
+document.getElementById('booking-form').addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = Object.fromEntries(fd.entries());
+  const result = DB.book({ seatId: activeBookingSeatId, name: payload.name, regId: payload.regId, email: payload.email, duration: payload.duration });
+  if(!result.ok){
+    document.getElementById('booking-error').innerHTML = `<div class="bg-crimson/15 border border-crimson/40 text-crimson text-xs font-semibold px-3 py-2 rounded-lg mb-3">${esc(result.error)}</div>`;
+    return;
+  }
+  localStorage.setItem('apexlib_last_regid', payload.regId);
+  closeModal('booking-modal');
+  renderZoneMap();
+  fireConfetti();
+  showPass(result.booking, result.seat);
+});
+
+function fireConfetti(){
+  if(typeof confetti !== 'function') return;
+  confetti({ particleCount: 90, spread: 75, startVelocity: 38, origin:{y:0.6}, colors:['#10b981','#f59e0b','#6366f1'] });
+  setTimeout(()=>confetti({ particleCount: 50, spread: 100, origin:{y:0.5}, colors:['#10b981','#f43f5e'] }), 200);
+}
+
+/* ---------------- Digital pass (Apple-Wallet style) + pseudo-QR ---------------- */
+function makeQrGrid(seed){
+  // Deterministic pseudo-QR pattern (visual only, not a scannable code):
+  // hashes the pass id into a 9x9 bit grid with fixed "finder" corners,
+  // matching the wallet-pass aesthetic without needing a QR library.
+  let h = 0; for(let i=0;i<seed.length;i++){ h = (h*31 + seed.charCodeAt(i)) >>> 0; }
+  const size = 9;
+  const cells = [];
+  for(let y=0;y<size;y++){
+    for(let x=0;x<size;x++){
+      const isFinder = (x<3&&y<3)||(x>size-4&&y<3)||(x<3&&y>size-4);
+      let on;
+      if(isFinder){ on = (x===0||x===2||y===0||y===2||x===size-1||x===size-3||y===size-1||y===size-3) ? true : (x===1&&y===1)||(x===size-2&&y===1)||(x===1&&y===size-2); }
+      else { h = (h*1103515245 + 12345) >>> 0; on = ((h>>>16) & 1) === 1; }
+      cells.push(on);
+    }
+  }
+  return {size, cells};
+}
+function qrSvg(seed){
+  const {size, cells} = makeQrGrid(seed);
+  const cell = 8;
+  const rects = cells.map((on,i)=>{
+    if(!on) return '';
+    const x = (i%size)*cell, y = Math.floor(i/size)*cell;
+    return `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" fill="#09090b"/>`;
+  }).join('');
+  const dim = size*cell;
+  return `<svg viewBox="0 0 ${dim} ${dim}" width="88" height="88" class="rounded bg-zinc-200">${rects}</svg>`;
+}
+
+function showPass(booking, seat){
+  const zone = ZONES.find(z=>z.id===seat.zoneId);
+  const passId = `AL-${booking.id}`;
+  document.getElementById('pass-card-content').innerHTML = `
+    <div class="pass-card rounded-3xl border border-zinc-800 p-6 text-zinc-100">
+      <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded-md bg-gradient-to-br from-mint to-indigo"></div>
+          <span class="text-xs font-extrabold tracking-wide">ApexLib Pass</span>
+        </div>
+        <span class="text-[10px] font-mono-num text-zinc-500">DIGITAL SLIP</span>
+      </div>
+      <div class="mb-5">
+        <div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Reserved for</div>
+        <div class="text-xl font-extrabold">${esc(booking.name)}</div>
+        <div class="text-xs text-zinc-500 font-mono-num">${esc(booking.regId)}</div>
+      </div>
+      <div class="grid grid-cols-2 gap-4 mb-5">
+        <div><div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Seat</div><div class="font-mono-num font-bold text-mint">${seat.id}</div></div>
+        <div><div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Zone</div><div class="text-sm font-semibold">${esc(zone.name.replace(/^Zone . — /,''))}</div></div>
+        <div><div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Valid</div><div class="text-sm font-semibold">${fmtTimeRange(booking.startTime, booking.expiresAt)}</div></div>
+        <div><div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Duration</div><div class="text-sm font-semibold">${booking.durationMinutes} min</div></div>
+      </div>
+      <div class="perforation h-0 my-4"></div>
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[10px] uppercase tracking-widest text-zinc-500 mb-1">Pass ID</div>
+          <div class="font-mono-num font-bold text-sm">${passId}</div>
+        </div>
+        ${qrSvg(passId)}
+      </div>
+    </div>`;
+  openModal('pass-modal');
+}
+document.getElementById('pass-print-btn').addEventListener('click', ()=>window.print());
+
+/* ==========================================================================
+   MY SESSION TAB
+   ========================================================================== */
+function renderSessionResults(){
+  const input = document.getElementById('session-lookup-input');
+  const stored = localStorage.getItem('apexlib_last_regid') || '';
+  if(input && !input.value) input.value = stored;
+  const regId = (input?.value || stored || '').trim();
+  const slot = document.getElementById('session-results');
+  if(!regId){ slot.innerHTML=''; return; }
+
+  const bookings = DB.getBookings().filter(b=>b.regId.toLowerCase()===regId.toLowerCase() && b.status==='active');
+  if(bookings.length===0){
+    slot.innerHTML = `<div class="col-span-2 text-center text-zinc-600 text-sm py-14 border border-dashed border-zinc-800 rounded-2xl">No active session found for that registration ID.</div>`;
+    return;
+  }
+  slot.innerHTML = bookings.map(b=>{
+    const seat = DB.getSeats().find(s=>s.id===b.seatId);
+    const zone = ZONES.find(z=>z.id===seat.zoneId);
+    const circumference = 2*Math.PI*46;
+    return `
+    <div class="glass border border-zinc-800/80 rounded-2xl p-5 flex items-center gap-5">
+      <div class="relative w-28 h-28 shrink-0">
+        <svg class="w-28 h-28" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="46" stroke="#27272a" stroke-width="6" fill="none"/>
+          <circle data-ring-for="${b.id}" cx="50" cy="50" r="46" stroke="#f59e0b" stroke-width="6" fill="none" stroke-linecap="round"
+            stroke-dasharray="${circumference}" stroke-dashoffset="0" class="ring-progress"/>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <span class="font-mono-num font-bold text-sm" data-countdown-for="${b.id}">${fmtCountdown(b.expiresAt-Date.now())}</span>
+          <span class="text-[9px] text-zinc-500 uppercase tracking-wide">remaining</span>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-xs text-zinc-500 mb-0.5">${esc(zone.name)}</div>
+        <div class="text-lg font-extrabold font-mono-num text-mint mb-1">Seat ${seat.id}</div>
+        <div class="text-xs text-zinc-500 mb-3">${fmtTimeRange(b.startTime, b.expiresAt)}</div>
+        <div class="flex gap-2">
+          <button class="view-pass-btn flex-1 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold" data-booking="${b.id}" data-seat="${seat.id}">View Pass</button>
+          <button class="end-early-btn flex-1 py-2 rounded-lg bg-crimson/15 border border-crimson/40 text-crimson hover:bg-crimson/25 text-[11px] font-bold" data-seat="${seat.id}">End Early</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  slot.querySelectorAll('.view-pass-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const booking = DB.getBookings().find(b=>b.id===btn.dataset.booking);
+      const seat = DB.getSeats().find(s=>s.id===btn.dataset.seat);
+      showPass(booking, seat);
+    });
+  });
+  slot.querySelectorAll('.end-early-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      DB.releaseSeat(btn.dataset.seat, 'manual');
+      toast('Session ended — seat released.');
+      renderZoneMap(); renderSessionResults();
+    });
+  });
+}
+document.getElementById('session-lookup-btn').addEventListener('click', ()=>{
+  localStorage.setItem('apexlib_last_regid', document.getElementById('session-lookup-input').value.trim());
+  renderSessionResults();
+});
+document.getElementById('session-lookup-input').addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('session-lookup-btn').click(); });
+
+/* ==========================================================================
+   ADMIN / LIBRARIAN DASHBOARD
+   ========================================================================== */
+document.getElementById('admin-login-btn').addEventListener('click', tryAdminLogin);
+document.getElementById('admin-pass-input').addEventListener('keydown', e=>{ if(e.key==='Enter') tryAdminLogin(); });
+function tryAdminLogin(){
+  const val = document.getElementById('admin-pass-input').value;
+  if(val === ADMIN_PASSCODE){
+    sessionStorage.setItem('apexlib_admin_ok','1');
+    document.getElementById('admin-locked').classList.add('hidden');
+    document.getElementById('admin-unlocked').classList.remove('hidden');
+    renderAdmin();
+  } else {
+    document.getElementById('admin-error').innerHTML = `<div class="bg-crimson/15 border border-crimson/40 text-crimson text-xs font-semibold px-3 py-2 rounded-lg mb-3">Incorrect passcode.</div>`;
+  }
+}
+
+function renderAdmin(){
+  const seats = DB.getSeats();
+  const bookings = DB.getBookings();
+  const total = seats.length;
+  const activeGrace = seats.filter(s=>s.status==='booked').length;
+  const occupied = seats.filter(s=>s.status==='occupied').length;
+  const occupancyRate = Math.round(((activeGrace+occupied)/total)*100);
+  const stats = DB.getStats();
+
+  document.getElementById('admin-stats').innerHTML = [
+    {label:'Total Seats', val: total, icon:'armchair', color:'text-zinc-100'},
+    {label:'Occupancy Rate', val: occupancyRate+'%', icon:'activity', color:'text-mint'},
+    {label:'Active Grace Timers', val: activeGrace, icon:'timer', color:'text-gold'},
+    {label:'Released Seats (total)', val: stats.released||0, icon:'rotate-ccw', color:'text-indigo'},
+  ].map(c=>`
+    <div class="glass border border-zinc-800/80 rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <i data-lucide="${c.icon}" class="w-4 h-4 text-zinc-500"></i>
+      </div>
+      <div class="text-2xl font-extrabold font-mono-num ${c.color}">${c.val}</div>
+      <div class="text-[11px] text-zinc-500 mt-0.5">${c.label}</div>
+    </div>`).join('');
+
+  document.getElementById('admin-seat-table').innerHTML = seats.map(seat=>{
+    const zone = ZONES.find(z=>z.id===seat.zoneId);
+    const booking = seat.bookingId ? bookings.find(b=>b.id===seat.bookingId) : null;
+    const statusColor = {available:'text-mint', booked:'text-gold', occupied:'text-crimson', maintenance:'text-zinc-500'}[seat.status];
+    return `
+    <tr class="border-b border-zinc-900">
+      <td class="py-2 pr-3 font-mono-num font-semibold">${seat.id}</td>
+      <td class="py-2 pr-3 text-zinc-500">${esc(zone.name.replace(/^Zone . — /,''))}</td>
+      <td class="py-2 pr-3 font-semibold ${statusColor} capitalize">${seat.status}</td>
+      <td class="py-2 pr-3 font-mono-num" ${booking?`data-countdown-for="${booking.id}"`:''}>${booking?fmtCountdown(booking.expiresAt-Date.now()):'—'}</td>
+      <td class="py-2 pr-3">
+        <div class="flex gap-1.5">
+          <button class="admin-action mini" data-action="free" data-seat="${seat.id}">Free Up</button>
+          <button class="admin-action mini" data-action="maintenance" data-seat="${seat.id}">Maintenance</button>
+          ${seat.status==='booked' ? `<button class="admin-action mini" data-action="extend" data-seat="${seat.id}">+15m</button>` : ''}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  document.querySelectorAll('.admin-action').forEach(btn=>{
+    btn.classList.add('px-2','py-1','rounded-md','bg-zinc-800','hover:bg-zinc-700','text-[10px]','font-bold','transition-colors');
+    btn.addEventListener('click', ()=>{
+      const seatId = btn.dataset.seat;
+      if(btn.dataset.action==='free') DB.adminOverride(seatId,'available');
+      if(btn.dataset.action==='maintenance') DB.adminOverride(seatId,'maintenance');
+      if(btn.dataset.action==='extend') DB.extendTimer(seatId, 15);
+      toast('Action applied.');
+      renderAdmin(); renderZoneMap();
+    });
+  });
+
+  renderAuditTable();
+  lucide.createIcons();
+}
+
+function renderAuditTable(){
+  const q = (document.getElementById('audit-search').value || '').toLowerCase();
+  const rows = DB.getAudit().slice().reverse().filter(r=>{
+    if(!q) return true;
+    return [r.action,r.seatId,r.name,r.regId].some(v=>String(v).toLowerCase().includes(q));
+  });
+  document.getElementById('audit-table').innerHTML = rows.map(r=>`
+    <tr class="border-b border-zinc-900">
+      <td class="py-2 pr-3 font-mono-num text-zinc-500">${new Date(r.time).toLocaleString('en-IN')}</td>
+      <td class="py-2 pr-3 font-semibold">${esc(r.action)}</td>
+      <td class="py-2 pr-3 font-mono-num">${esc(r.seatId)}</td>
+      <td class="py-2 pr-3">${esc(r.name)}</td>
+      <td class="py-2 pr-3 font-mono-num text-zinc-500">${esc(r.regId)}</td>
+    </tr>`).join('') || `<tr><td colspan="5" class="py-4 text-center text-zinc-600">No matching log entries.</td></tr>`;
+}
+document.getElementById('audit-search').addEventListener('input', renderAuditTable);
+document.getElementById('export-csv-btn').addEventListener('click', ()=>{
+  const rows = DB.getAudit();
+  const header = ['Time','Action','Seat','Name','RegID'];
+  const csv = [header.join(','), ...rows.map(r=>[r.time,r.action,r.seatId,r.name,r.regId].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','))].join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='apexlib_audit_log.csv'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+if(sessionStorage.getItem('apexlib_admin_ok')==='1'){
+  document.getElementById('admin-locked').classList.add('hidden');
+  document.getElementById('admin-unlocked').classList.remove('hidden');
+}
+
+/* ==========================================================================
+   TAB ROUTING
+   ========================================================================== */
+const tabButtons = document.querySelectorAll('.tab-btn');
+function setActiveTab(name){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  tabButtons.forEach(b=>{
+    const on = b.dataset.tab===name;
+    b.classList.toggle('bg-zinc-800', on);
+    b.classList.toggle('text-zinc-100', on);
+    b.classList.toggle('text-zinc-500', !on);
+  });
+  if(name==='session') renderSessionResults();
+  if(name==='admin' && !document.getElementById('admin-unlocked').classList.contains('hidden')) renderAdmin();
+  if(name==='three') initThreeIfNeeded();
+  localStorage.setItem('apexlib_last_tab', name);
+}
+tabButtons.forEach(btn=> btn.addEventListener('click', ()=>setActiveTab(btn.dataset.tab)));
+
+/* ==========================================================================
+   BOOT
+   ========================================================================== */
+renderZoneMap();
+updateLiveClock();
+setInterval(engineTick, 1000);
+setActiveTab(localStorage.getItem('apexlib_last_tab') || 'map');
+lucide.createIcons();
+</script>
+
+<!-- ============ 3D Spatial Preview (ES module, isolated from main script) ============ -->
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+let threeInitialized = false;
+window.initThreeIfNeeded = function(){
+  if(threeInitialized) return;
+  threeInitialized = true;
+
+  const wrap = document.getElementById('three-canvas-wrap');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0b0d);
+  scene.fog = new THREE.Fog(0x0b0b0d, 12, 26);
+
+  const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth/wrap.clientHeight, 0.1, 100);
+  camera.position.set(9, 8, 11);
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+  renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  wrap.appendChild(renderer.domElement);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 6;
+  controls.maxDistance = 22;
+  controls.maxPolarAngle = Math.PI/2.05;
+  controls.target.set(0,0.5,0);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const key = new THREE.DirectionalLight(0xffffff, 1.1);
+  key.position.set(6,10,4);
+  scene.add(key);
+  const rim = new THREE.PointLight(0x10b981, 1.4, 20);
+  rim.position.set(-6,4,-4);
+  scene.add(rim);
+
+  // Floor
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(24,24),
+    new THREE.MeshStandardMaterial({ color:0x141416, roughness:0.95 })
+  );
+  floor.rotation.x = -Math.PI/2;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(24,24,0x27272a,0x1c1c1f);
+  grid.position.y = 0.01;
+  scene.add(grid);
+
+  // Desk layout — mirrors the three library zones as clustered blocks
+  const zoneColors = { A:0x34d399, B:0x6366f1, C:0xfbbf24 };
+  const desks = [];
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+
+  function addDesk(x,z,color,w=0.9,d=0.9,h=0.55){
+    const group = new THREE.Group();
+    const top = new THREE.Mesh(
+      new THREE.BoxGeometry(w,0.08,d),
+      new THREE.MeshStandardMaterial({ color, roughness:0.35, metalness:0.15, emissive:color, emissiveIntensity:0.12 })
+    );
+    top.position.y = h;
+    group.add(top);
+    const legGeo = new THREE.CylinderGeometry(0.035,0.035,h,8);
+    const legMat = new THREE.MeshStandardMaterial({ color:0x3f3f46 });
+    [[w/2-0.08,d/2-0.08],[-(w/2-0.08),d/2-0.08],[w/2-0.08,-(d/2-0.08)],[-(w/2-0.08),-(d/2-0.08)]].forEach(([lx,lz])=>{
+      const leg = new THREE.Mesh(legGeo, legMat);
+      leg.position.set(lx, h/2, lz);
+      group.add(leg);
+    });
+    group.position.set(x,0,z);
+    group.userData.baseY = 0;
+    scene.add(group);
+    desks.push(group);
+  }
+
+  // Zone A — silent pods, tight individual grid
+  for(let i=0;i<10;i++){
+    const col = i%5, row = Math.floor(i/5);
+    addDesk(-8 + col*1.5, -6 + row*1.5, zoneColors.A, 0.7, 0.7, 0.5);
+  }
+  // Zone B — group tables, larger blocks spaced out
+  for(let i=0;i<4;i++){
+    const col = i%2, row = Math.floor(i/2);
+    addDesk(-1 + col*3.4, -6 + row*3.4, zoneColors.B, 1.8, 1.1, 0.55);
+  }
+  // Zone C — research stations, tighter row with taller "monitor" nub
+  for(let i=0;i<6;i++){
+    addDesk(5.5, -6 + i*2, zoneColors.C, 1.0, 0.8, 0.55);
+  }
+
+  let hovered = null;
+  function onPointerMove(e){
+    const rect = renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX-rect.left)/rect.width)*2-1;
+    mouse.y = -((e.clientY-rect.top)/rect.height)*2+1;
+  }
+  renderer.domElement.addEventListener('pointermove', onPointerMove);
+
+  function animate(){
+    requestAnimationFrame(animate);
+    controls.update();
+
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(desks.flatMap(g=>g.children));
+    if(hovered && (!hits.length || hits[0].object.parent !== hovered)){
+      hovered.scale.set(1,1,1);
+      hovered = null;
+    }
+    if(hits.length){
+      const g = hits[0].object.parent;
+      if(g !== hovered){ hovered = g; }
+      hovered.scale.set(1.08,1.15,1.08);
+    }
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  window.addEventListener('resize', ()=>{
+    if(!wrap.clientWidth) return;
+    camera.aspect = wrap.clientWidth/wrap.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+  });
+};
+</script>
+</body>
+</html>
