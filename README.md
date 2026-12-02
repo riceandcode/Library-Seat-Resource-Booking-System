@@ -1,6 +1,6 @@
 # ApexLib — Library Seat & Resource Booking System
 
-A single-file, production-styled web app for the CA1 problem statement:
+A single-file, educational web app for the CA1 problem statement:
 **"Library Seat & Resource Booking System — visual seat map, slot booking,
 automatic seat release, and an administrator dashboard."**
 
@@ -75,13 +75,13 @@ git init
 git add .
 git commit -m "ApexLib: library seat & resource booking system"
 git branch -M main
-git remote add origin https://github.com/<your-username>/<repo-name>.git
+git remote add origin https://github.com/riceandcode/Library-Seat-Resource-Booking-System.git
 git push -u origin main
 ```
 
 Then in the repo: **Settings → Pages → Build and deployment → Source:
 Deploy from a branch → `main` / `(root)` → Save.** Live in a minute or two
-at `https://<your-username>.github.io/<repo-name>/`.
+at `https://riceandcode.github.io/Library-Seat-Resource-Booking-System/`.
 
 ## Access
 
@@ -102,3 +102,7 @@ librarian2026
   (`updateVisibleCountdowns()`) versus a full re-render
   (`renderZoneMap()` / `renderAdmin()`), which only runs when a seat's
   status actually changes — worth mentioning if asked about performance.
+
+## Deployment limitations
+
+Seat data is local to one browser. This prototype cannot guarantee exclusive bookings across devices or enforce administrator permissions. A production system needs transactional server-side bookings, authentication and a real scannable pass.
